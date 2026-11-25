@@ -1452,6 +1452,89 @@ function dCentripetal(ctx, t, P) {
   else { circle(ctx, bx - 120, 1000, 22, 'rgba(255,212,59,0.85)'); }
   label(ctx, up ? 'ลมสอบเข้า → อากาศยกตัว → เมฆ ฝน' : 'อากาศจมตัว → ลมฝ่ายออก → ฟ้าโปร่ง', bx + 70, 1004, { size: 16, wt: 600, color: c.col, align: 'left' });
 }
+// Belts by latitude measured from the shifted thermal equator; wind = direction the air moves toward (x east, y south on screen), per hemisphere.
+const BELTS = [
+  { hi: 5, key: 'itcz', name: 'ร่องความกดอากาศต่ำ ITCZ', en: 'Equatorial low · ITCZ · Doldrums', p: 'ต่ำ', col: '#c92a2a', move: 'อากาศร้อนชื้นยกตัว', wind: 'ลมสงบ ลมอ่อนแปรปรวน (แถบลมสงบ Doldrums)', wx: 'เมฆมาก ฝนฟ้าคะนองเกือบทุกวัน', w: null },
+  { hi: 25, key: 'trade', name: 'ลมสินค้า (ลมค้า)', en: 'Trade Winds', p: '–', col: '#e67700', move: 'ลมพัดจากความกดสูง 30° เข้าหาศูนย์สูตร', wind: 'ตะวันออกเฉียงเหนือ (ซีกเหนือ) / ตะวันออกเฉียงใต้ (ซีกใต้)', wx: 'ลมพัดสม่ำเสมอ ทิศคงที่', w: [-1, 0.45] },
+  { hi: 35, key: 'sth', name: 'ความกดอากาศสูงกึ่งเขตร้อน', en: 'Subtropical High · Horse Latitudes', p: 'สูง', col: '#1c63c9', move: 'อากาศแห้งจมตัว', wind: 'ลมสงบ (ละติจูดม้า Horse Latitudes)', wx: 'ท้องฟ้าโปร่ง แห้งแล้ง เขตทะเลทราย', w: null },
+  { hi: 55, key: 'west', name: 'ลมตะวันตก', en: 'Westerlies', p: '–', col: '#2b8a3e', move: 'ลมพัดจาก 30° ไปทาง 60°', wind: 'ตะวันตกเฉียงใต้ (ซีกเหนือ) / ตะวันตกเฉียงเหนือ (ซีกใต้)', wx: 'อากาศเปลี่ยนแปลงบ่อย', w: [1, -0.4] },
+  { hi: 65, key: 'spl', name: 'ความกดอากาศต่ำกึ่งขั้วโลก', en: 'Subpolar Low', p: 'ต่ำ', col: '#c2410c', move: 'อากาศอุ่นยกตัวเหนืออากาศเย็นตามแนวปะทะขั้วโลก', wind: 'ลมตะวันตกปะทะลมตะวันออกขั้วโลก', wx: 'เมฆมาก พายุหมุนและฝน/หิมะบ่อย', w: null },
+  { hi: 82, key: 'pe', name: 'ลมตะวันออกขั้วโลก', en: 'Polar Easterlies', p: '–', col: '#1971c2', move: 'อากาศเย็นไหลออกจากขั้วโลก', wind: 'ตะวันออกเฉียงเหนือ (ซีกเหนือ) / ตะวันออกเฉียงใต้ (ซีกใต้)', wx: 'หนาวเย็น', w: [-1, 0.4] },
+  { hi: 91, key: 'ph', name: 'ความกดอากาศสูงขั้วโลก', en: 'Polar High', p: 'สูง', col: '#1864ab', move: 'อากาศเย็นจัดจมตัว', wind: 'ลมอ่อน', wx: 'หนาวจัด แห้ง', w: null },
+];
+const SEASON = [{ s: -5, t: 'มกราคม' }, { s: 0, t: 'เฉลี่ยทั้งปี' }, { s: 12, t: 'กรกฎาคม' }];
+const beltAt = (phi) => BELTS.find(b => Math.abs(phi) < b.hi) || BELTS[BELTS.length - 1];
+function dBelts(ctx, t, P) {
+  const { X0, X1, cx, th, st } = P, W = X1 - X0;
+  stitle(ctx, 'ก. ลากขึ้น-ลงบนลูกโลกเพื่อเลือกละติจูด', X0, 214, th);
+  const top = 248, bot = 704, R = 204, gx = X0 + 28 + R, gy = (top + bot) / 2, sh = SEASON[st.s].s;
+  const yOf = (lat) => gy - R * Math.sin(clamp(lat, -90, 90) * D2R);
+  const half = (lat) => R * Math.cos(lat * D2R);
+  ctx.fillStyle = 'rgba(12,28,52,0.92)'; rr(ctx, X0, top, W, bot - top, 16); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(gx, gy, R, 0, Math.PI * 2); ctx.clip();
+  globe(ctx, gx, gy, R);
+  // pressure belts as tinted bands on the globe
+  for (const [c, a, b] of [['rgba(255,80,60,0.28)', -5, 5], ['rgba(80,150,255,0.26)', 25, 35], ['rgba(80,150,255,0.26)', -35, -25], ['rgba(255,110,60,0.24)', 55, 65], ['rgba(255,110,60,0.24)', -65, -55], ['rgba(80,150,255,0.24)', 82, 90], ['rgba(80,150,255,0.24)', -90, -82]]) {
+    ctx.fillStyle = c; const y1 = yOf(b + sh), y2 = yOf(a + sh); ctx.fillRect(gx - R, y1, 2 * R, y2 - y1);
+  }
+  for (let k = 0; k < 64; k++) {
+    const lat = -80 + (k % 16) * 10.6 + 3, phi = lat - sh, b = beltAt(phi);
+    const y = yOf(lat), hw = half(lat) * 0.9, u = mod1(k * 0.37 + t * 0.12), x = gx - hw + u * 2 * hw;
+    if (b.w) {
+      const sy = phi >= 0 ? 1 : -1, dx = b.w[0], dy = b.w[1] * sy, len = 22;
+      arrow(ctx, x - dx * len / 2, y - dy * len / 2, x + dx * len / 2, y + dy * len / 2, { color: `rgba(255,255,255,${0.35 + 0.5 * Math.sin(Math.PI * u)})`, w: 2.5, head: 8 });
+    } else if (k % 4 === 0) {
+      const up = b.p === 'ต่ำ', dir = up ? -1 : 1;
+      const v = mod1(t * 0.4 + k * 0.21) * 14;
+      arrow(ctx, x, y - dir * 7 + dir * v * 0.3, x, y + dir * 7 + dir * v * 0.3, { color: up ? 'rgba(255,170,150,0.8)' : 'rgba(170,210,255,0.8)', w: 2.5, head: 7 });
+    }
+  }
+  ctx.restore();
+  for (const [lat, L] of [[0, 'L'], [30, 'H'], [-30, 'H'], [60, 'L'], [-60, 'L'], [90, 'H'], [-90, 'H']]) {
+    const y = clamp(yOf(lat + sh), top + 18, bot - 18);
+    bigLetter(ctx, L, gx - half(Math.min(88, Math.abs(lat + sh))) - 20 < X0 + 10 ? X0 + 14 : gx - half(Math.min(88, Math.abs(lat + sh))) - 20, y, L === 'H' ? C.hi : C.lo, 12);
+  }
+  // Thailand at about 15°N on the globe's limb side
+  const thy = yOf(15), thx = gx + half(15) * 0.35;
+  circle(ctx, thx, thy, 6, '#ffd43b'); label(ctx, 'ไทย', thx + 10, thy, { size: 13, wt: 700, color: '#ffd43b', align: 'left' });
+  // right column: belt names at their latitudes, clickable
+  const lx = gx + R + 22;
+  for (const [lat, b] of [[60, 'spl'], [30, 'sth'], [15, 'trade'], [0, 'itcz'], [-15, 'trade'], [-30, 'sth'], [-60, 'spl'], [45, 'west']]) {
+    const bb = BELTS.find(x => x.key === b), y = yOf(lat + sh), sel = beltAt(st.lat - sh) === bb && Math.sign(st.lat - sh || 1) === Math.sign(lat || 1);
+    if (y < top + 14 || y > bot - 14) continue;
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(gx + half(lat + sh), y); ctx.lineTo(lx - 4, y); ctx.stroke(); ctx.setLineDash([]);
+    label(ctx, `${Math.abs(lat)}°${lat > 0 ? 'N' : lat < 0 ? 'S' : ''} ${bb.en.split(' · ')[0]}`, lx, y, { size: 14, wt: sel ? 700 : 600, color: sel ? '#ffd43b' : '#dbe7f5', align: 'left' });
+    P.zones.push({ x: lx - 4, y: y - 12, w: X1 - lx, h: 24, cursor: 'pointer', click: () => { st.lat = lat + sh; } });
+  }
+  const my = yOf(st.lat), mh = half(st.lat);
+  ctx.strokeStyle = '#ffd43b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(gx - mh - 6, my); ctx.lineTo(gx + mh + 6, my); ctx.stroke();
+  circle(ctx, gx + mh + 6, my, 8, '#ffd43b'); circle(ctx, gx + mh + 6, my, 4, '#0c1c34');
+  label(ctx, '↑ ขั้วโลกเหนือ · ขั้วโลกใต้ ↓', gx, bot - 14, { size: 14, wt: 600, color: '#dbe7f5' });
+  P.zones.push({ x: X0, y: top, w: lx - X0 - 8, h: bot - top, cursor: 'ns-resize', drag: (px, py) => { st.lat = Math.round(Math.asin(clamp((gy - py) / R, -1, 1)) / D2R); } });
+  hint(ctx, P, 'ลากขึ้น-ลงบนลูกโลก หรือแตะชื่อแถบทางขวา', bot + 24);
+  // readout
+  const phi = st.lat - sh, b = beltAt(phi), hemi = st.lat > 0 ? 'N' : st.lat < 0 ? 'S' : '', ry = 754;
+  ctx.fillStyle = rgba(b.col, 0.09); rr(ctx, X0, ry, W, 206, 12); ctx.fill();
+  ctx.fillStyle = b.col; rr(ctx, X0, ry, 7, 206, 4); ctx.fill();
+  label(ctx, `ละติจูด ${Math.abs(st.lat)}°${hemi}`, X0 + 22, ry + 26, { size: 18, wt: 600, color: C.soft, align: 'left' });
+  label(ctx, b.name, X0 + 22, ry + 60, { size: 26, wt: 600, color: b.col, align: 'left', fam: F.display });
+  label(ctx, b.en, X1 - 18, ry + 26, { size: 15, wt: 600, color: b.col, align: 'right' });
+  const rows = [['ความกดอากาศ', b.p], ['อากาศ', b.move], ['ลมผิวพื้น', b.wind], ['ลักษณะอากาศ', b.wx]];
+  rows.forEach(([k, v], i) => {
+    label(ctx, k, X0 + 22, ry + 100 + i * 28, { size: 16, wt: 700, color: C.ink, align: 'left' });
+    label(ctx, v, X0 + 150, ry + 100 + i * 28, { size: 16, wt: 500, color: C.ink, align: 'left' });
+  });
+  // season buttons
+  const by = 984; label(ctx, 'ฤดูกาล', X0, by + 19, { size: 16, wt: 700, color: C.ink, align: 'left' });
+  SEASON.forEach((s, i) => {
+    const bx = X0 + 80 + i * 170, on = st.s === i;
+    ctx.fillStyle = on ? th.a : 'rgba(255,255,255,0.75)'; rr(ctx, bx, by, 160, 38, 19); ctx.fill(); ctx.strokeStyle = th.a; ctx.lineWidth = 2; ctx.stroke();
+    label(ctx, s.t, bx + 80, by + 19, { size: 16, wt: 700, color: on ? '#fff' : th.a });
+    P.zones.push({ x: bx, y: by, w: 160, h: 38, cursor: 'pointer', click: () => { st.s = i; } });
+  });
+  const thai = beltAt(15 - sh);
+  para(ctx, `ประเทศไทย (15°N) ช่วง${SEASON[st.s].t}อยู่ในแถบ**${thai.name}**` + (thai.key === 'itcz' ? ' จึงเป็น**ฤดูฝน**' : sh < 0 ? ' อากาศแห้ง' : ''), X0, 1040, W, 18, { lh: 27, bcolor: th.a });
+}
 function dSummary(ctx, t, P) {
   const { X0, X1, cx } = P;
   const A = '#5b4bc4', O = '#0f7c72', W = '#1f6fb2';
@@ -1541,24 +1624,24 @@ function drawBack(ctx) {
 }
 const TOC = [
   [TH.wind, 'บทที่ 1 แรงที่ทำให้เกิดลม', [['แรงเกรเดียนความกดอากาศ (PGF)', 3], ['แรงคอริออลิส', 5], ['แรงเสียดทาน', 7], ['แรงเข้าสู่ศูนย์กลาง', 9]]],
-  [TH.atmo, 'บทที่ 2 การหมุนเวียนของบรรยากาศ', [['แบบจำลองเซลล์เดียว', 11], ['การหมุนเวียนทั่วไป 3 เซลล์', 13], ['แถบความกดอากาศและฤดูกาล', 15]]],
-  [TH.ocean, 'บทที่ 3 โครงสร้างและการเคลื่อนที่ของน้ำทะเล', [['น้ำผุดและน้ำจม', 17], ['ชั้นน้ำทะเล', 19]]],
-  [TH.flow, 'บทที่ 4 การหมุนเวียนของน้ำในมหาสมุทร', [['การหมุนเวียนในแนวราบ', 21], ['การหมุนเวียนในแนวดิ่ง', 23], ['เอลนีโญและลานีญา', 25]]],
-  [TH.end, 'ทบทวนความรู้', [['แผนผังสรุป', 27], ['แบบทดสอบท้ายบท', 28]]],
+  [TH.atmo, 'บทที่ 2 การหมุนเวียนของบรรยากาศ', [['แบบจำลองเซลล์เดียว', 11], ['การหมุนเวียนทั่วไป 3 เซลล์', 13], ['แถบความกดอากาศและฤดูกาล', 15], ['แถบลมสงบและลมสินค้า', 17]]],
+  [TH.ocean, 'บทที่ 3 โครงสร้างและการเคลื่อนที่ของน้ำทะเล', [['น้ำผุดและน้ำจม', 19], ['ชั้นน้ำทะเล', 21]]],
+  [TH.flow, 'บทที่ 4 การหมุนเวียนของน้ำในมหาสมุทร', [['การหมุนเวียนในแนวราบ', 23], ['การหมุนเวียนในแนวดิ่ง', 25], ['เอลนีโญและลานีญา', 27]]],
+  [TH.end, 'ทบทวนความรู้', [['แผนผังสรุป', 29], ['แบบทดสอบท้ายบท', 30]]],
 ];
 function drawTOC(ctx, P) {
   let y = 232;
   for (const [th, ch, items] of TOC) {
     ctx.fillStyle = th.a; rr(ctx, P.X0, y - 9, 16, 16, 4); ctx.fill();
     label(ctx, ch, P.X0 + 28, y, { size: 21, wt: 600, color: th.a, align: 'left', fam: F.display });
-    y += 36;
+    y += 34;
     for (const [name, p] of items) {
       label(ctx, name, P.X0 + 28, y, { size: 21, wt: 400, color: C.ink, align: 'left', fam: F.body });
       ctx.font = `400 21px ${F.body}`; const nw = ctx.measureText(name).width;
       ctx.fillStyle = 'rgba(93,104,114,0.45)'; for (let dx = P.X0 + 40 + nw; dx < P.X1 - 40; dx += 9) ctx.fillRect(dx, y + 6, 2, 2);
       label(ctx, String(p), P.X1, y, { size: 21, wt: 600, color: th.a, align: 'right' });
-      P.zones.push({ x: P.X0, y: y - 20, w: P.X1 - P.X0, h: 36, cursor: 'pointer', click: () => goToPage(p) });
-      y += 37;
+      P.zones.push({ x: P.X0, y: y - 20, w: P.X1 - P.X0, h: 34, cursor: 'pointer', click: () => goToPage(p) });
+      y += 35;
     }
     y += 8;
   }
@@ -1666,6 +1749,18 @@ const PAGES = [
     { box: '**ประเทศไทย** อยู่ที่ละติจูดประมาณ 5°–20°N จึงอยู่ใน**เซลล์แฮดลีย์** แถบความกดอากาศเลื่อนขึ้นลงตามฤดูกาล เมื่อ ITCZ พาดผ่านไทยจะเป็นฤดูฝน', tone: 'note' },
   ] },
   { kind: 'diagram', th: TH.atmo, title: 'เซลล์เลื่อนตามฤดูกาล', sub: 'ภาพโต้ตอบ: ภาพตัดขวางและตำแหน่ง ITCZ', draw: dCross, init: () => ({ sun: 0 }) },
+  { th: TH.atmo, title: 'แถบความกดอากาศ แถบลมสงบ และลมสินค้า', sub: 'Pressure Belts, Calm Belts & Trade Winds', blocks: [
+    { h: 'Equatorial Low และ ITCZ (ร่องความกดอากาศต่ำ)' },
+    { p: 'บริเวณ**ศูนย์สูตร**ได้รับความร้อนมาก อากาศร้อนชื้น**ยกตัว** เกิด**แถบความกดอากาศต่ำศูนย์สูตร** ลมสินค้าจากซีกโลกเหนือและใต้พัดมา**สอบเข้า**กันที่แนวนี้ เรียกว่า**เขตลมพัดสอบ (ITCZ)** มีเมฆมากและฝนชุก แนวนี้**เลื่อนตามดวงอาทิตย์** ช่วงพฤษภาคมถึงตุลาคมพาดผ่านไทย ทำให้มีฝนมาก' },
+    { li: ['**Doldrums (แถบลมสงบศูนย์สูตร)** อากาศเคลื่อนขึ้นในแนวดิ่ง ลมผิวพื้นจึงอ่อนและแปรปรวน เรือใบสมัยก่อนมักติดอยู่หลายวัน'] },
+    { h: 'Subtropical High (ความกดอากาศสูงกึ่งเขตร้อน)' },
+    { p: 'ที่ละติจูดประมาณ **30°** อากาศจากเซลล์แฮดลีย์**จมตัว**และอุ่นขึ้น อากาศจึง**แห้ง ท้องฟ้าโปร่ง** เป็นที่ตั้งของ**ทะเลทรายใหญ่** เช่น ซาฮารา' },
+    { li: ['**Horse Latitudes (ละติจูดม้า)** แถบลมสงบที่ 30° เล่ากันว่าเรือที่ติดลมสงบนาน ๆ ต้องโยนม้าทิ้งทะเลเพื่อประหยัดน้ำ'] },
+    { h: 'Subpolar Low (ความกดอากาศต่ำกึ่งขั้วโลก)' },
+    { p: 'ที่ละติจูดประมาณ **60°** ลมตะวันตกที่อุ่นปะทะลมตะวันออกขั้วโลกที่เย็น อากาศอุ่น**ยกตัว** เกิด**แนวปะทะขั้วโลก** มีเมฆ พายุ และฝนหรือหิมะบ่อย' },
+    { box: '**Trade Winds (ลมสินค้า หรือลมค้า)** พัดจากความกดอากาศสูง 30° เข้าหาศูนย์สูตร แรงคอริออลิสเบี่ยงให้เป็น**ลมตะวันออกเฉียงเหนือ**ในซีกโลกเหนือ และ**ลมตะวันออกเฉียงใต้**ในซีกโลกใต้ ลมพัดสม่ำเสมอ เรือสินค้าใบจึงใช้เดินทางค้าขาย' },
+  ] },
+  { kind: 'diagram', th: TH.atmo, title: 'เดินทางจากขั้วโลกถึงศูนย์สูตร', sub: 'ภาพโต้ตอบ: แถบความกดอากาศและลมประจำ', draw: dBelts, init: () => ({ lat: 15, s: 1 }) },
   { th: TH.ocean, title: 'น้ำผุดและน้ำจม', sub: 'Upwelling & Downwelling', blocks: [
     { p: 'เมื่อลมพัดผ่านผิวน้ำ น้ำผิวหน้าจะเคลื่อนที่ แต่แรงคอริออลิสทำให้มวลน้ำโดยรวมเคลื่อนที่**ตั้งฉากกับทิศทางลม** (ซีกโลกเหนือเบนขวา 90° ซีกโลกใต้เบนซ้าย 90°) เรียกว่า**การเคลื่อนที่แบบเอกมัน (Ekman transport)**' },
     { h: 'น้ำผุด (Upwelling)' },
@@ -1766,7 +1861,7 @@ renderer.setClearColor(0x000000, 0);
 stage.appendChild(renderer.domElement);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.05, 60);
+const camera = new THREE.PerspectiveCamera(34, (innerHeight ? innerWidth / innerHeight : 0) || 4 / 3, 0.05, 60);
 scene.add(new THREE.HemisphereLight(0xfff6e8, 0x29415c, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.7);
 sun.position.set(-1.5, 3.4, 1.6); sun.castShadow = true;
@@ -1887,7 +1982,7 @@ function goToPage(p) { focus = p % 2 ? 'L' : 'R'; goToSpread(Math.floor((p + 1) 
 const controls = { target: new THREE.Vector3() };
 let orbit = null;
 function preset(name) {
-  const a = innerWidth / innerHeight, fit = (single ? 1.08 : 1.22) / (2 * Math.tan(17 * D2R));
+  const a = (innerHeight ? innerWidth / innerHeight : 0) || 4 / 3, fit = (single ? 1.08 : 1.22) / (2 * Math.tan(17 * D2R));
   const d = Math.max(PH * 1.15, (single ? PW * 1.04 : 2 * PW) / a) * fit, x = followX;
   return name === 'read'
     ? { pos: new THREE.Vector3(x, d, 0.12 * d + 0.03), target: new THREE.Vector3(x, 0, 0.03) }
@@ -1906,7 +2001,7 @@ function setView(name, instant = false) {
   viewName = name; const p = preset(name);
   document.getElementById('view3d').setAttribute('aria-pressed', String(name === '3d'));
   document.getElementById('viewRead').setAttribute('aria-pressed', String(name === 'read'));
-  if (instant) { camera.position.copy(p.pos); orbit.target.copy(p.target); orbit.update(); return; }
+  if (instant || !Number.isFinite(camera.position.lengthSq() + orbit.target.lengthSq())) { camera.position.copy(p.pos); orbit.target.copy(p.target); orbit.update(); return; }
   camTween = { t: 0, p0: camera.position.clone(), p1: p.pos, t0: orbit.target.clone(), t1: p.target };
 }
 
@@ -2071,7 +2166,7 @@ const POP = {
       tag.position.set(R * Math.cos(lat) + 0.02, R * Math.sin(lat), 0).applyAxisAngle(UP, plane.rotation.y);
     } };
   } },
-  18: { rect: [92, 214, 742, 540], build(g, P) {
+  20: { rect: [92, 214, 742, 540], build(g, P) {
     const x = P.X0, W = P.X1 - P.X0, top = 214, sY = top + 74, bot = top + 540, xL = x + W * 0.73, k = 0.55 / 900;
     const X = (px) => px2x(px), Y = (py) => (bot - py) * k, zb = -0.31, D = 0.36, zc = zb + D / 2;
     const earth = [[x, bot], [x, bot - 12], [x + W * 0.45, bot - 34], [x + W * 0.62, sY + 240], [xL - 20, sY + 60], [xL, sY - 6], [xL + 40, sY - 26], [x + W, sY - 34], [x + W, bot]];
@@ -2114,7 +2209,7 @@ const POP = {
       pa.needsUpdate = true;
     } };
   } },
-  20: { rect: [84, 222, 380, 790], build(g, P) {
+  22: { rect: [84, 222, 380, 790], build(g, P) {
     const cxp = P.X0 + 206, H = 0.42, r = 0.115, Yp = (py) => H * (990 - py) / 728;
     const cx = px2x(cxp), cz = py2z(626);
     const layers = [[262, 420], [420, 640], [640, 990]].map(([a, b], i) => {
@@ -2145,7 +2240,7 @@ const POP = {
       readout.position.set(cx, y + 0.045, cz + r + 0.02);
     } };
   } },
-  22: { rect: [92, 214, 742, 780], build(g, P) {
+  24: { rect: [92, 214, 742, 780], build(g, P) {
     const top = 214, bot = 994, latY = (lat) => 604 - lat * 6.1, X0 = P.X0, X1 = P.X1;
     const ocean = new THREE.Mesh(new THREE.BoxGeometry(px2x(X1) - px2x(X0), 0.014, (bot - top) / 900), M(0x3e8fc4, { roughness: 0.25 }));
     ocean.position.set((px2x(X0) + px2x(X1)) / 2, 0.007, (py2z(top) + py2z(bot)) / 2); g.add(ocean); ocean.receiveShadow = true;
@@ -2193,7 +2288,7 @@ const POP = {
       }
     } };
   } },
-  26: { rect: [92, 214, 742, 616], build(g, P) {
+  28: { rect: [92, 214, 742, 616], build(g, P) {
     const top = 214, bot = 830, sY = 520, k = 0.6 / 900, X = px2x, Y = (py) => (bot - py) * k, zb = -0.3, D = 0.32, zc = zb + D / 2;
     const st = P.st, X0 = P.X0, X1 = P.X1, wl = X0 + 90, wr = X1 - 90, N2 = 28;
     const landM = M(0xb6a26e, { roughness: 0.9 });

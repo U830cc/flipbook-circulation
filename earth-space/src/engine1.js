@@ -45,7 +45,7 @@ renderer.setClearColor(0x000000, 0);
 stage.appendChild(renderer.domElement);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.05, 60);
+const camera = new THREE.PerspectiveCamera(34, (innerHeight ? innerWidth / innerHeight : 0) || 4 / 3, 0.05, 60);
 scene.add(new THREE.HemisphereLight(0xfff6e8, 0x29415c, 1.25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.7);
 sun.position.set(-1.5, 3.4, 1.6); sun.castShadow = true;
@@ -166,7 +166,7 @@ function goToPage(p) { focus = p % 2 ? 'L' : 'R'; goToSpread(Math.floor((p + 1) 
 const controls = { target: new THREE.Vector3() };
 let orbit = null;
 function preset(name) {
-  const a = innerWidth / innerHeight, fit = (single ? 1.08 : 1.22) / (2 * Math.tan(17 * D2R));
+  const a = (innerHeight ? innerWidth / innerHeight : 0) || 4 / 3, fit = (single ? 1.08 : 1.22) / (2 * Math.tan(17 * D2R));
   const d = Math.max(PH * 1.15, (single ? PW * 1.04 : 2 * PW) / a) * fit, x = followX;
   return name === 'read'
     ? { pos: new THREE.Vector3(x, d, 0.12 * d + 0.03), target: new THREE.Vector3(x, 0, 0.03) }
@@ -185,7 +185,7 @@ function setView(name, instant = false) {
   viewName = name; const p = preset(name);
   document.getElementById('view3d').setAttribute('aria-pressed', String(name === '3d'));
   document.getElementById('viewRead').setAttribute('aria-pressed', String(name === 'read'));
-  if (instant) { camera.position.copy(p.pos); orbit.target.copy(p.target); orbit.update(); return; }
+  if (instant || !Number.isFinite(camera.position.lengthSq() + orbit.target.lengthSq())) { camera.position.copy(p.pos); orbit.target.copy(p.target); orbit.update(); return; }
   camTween = { t: 0, p0: camera.position.clone(), p1: p.pos, t0: orbit.target.clone(), t1: p.target };
 }
 
