@@ -1195,7 +1195,7 @@ function smoothOpen(pts, n = 8) { // Catmull-Rom through the points
     const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
     for (let k = 0; k < n; k++) {
       const s = k / n, s2 = s * s, s3 = s2 * s;
-      o.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3)));
+      o.push(p1.map((_, j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3)));
     }
   }
   o.push(pts[pts.length - 1]);
@@ -1353,6 +1353,137 @@ function dThermo(ctx, t, P) {
   label(ctx, `ความแรงการไหล ${Math.round(sf * 100)}%`, x2 + cw / 2, cy0 + 158, { size: 18, wt: 700, color: verdict[1] });
   label(ctx, 'การไหลครบ 1 รอบ ≈ 1,000 ปี', x2 + cw / 2, cy0 + 186, { size: 15, wt: 600, color: C.soft });
   slider(ctx, P, 'melt', X0 + 40, 1076, X1 - X0 - 80, { title: 'ลากเพื่อจำลองน้ำแข็งขั้วโลกละลาย', value: `น้ำจืดเพิ่มขึ้น ${Math.round(melt * 100)}%`, left: 'ปกติ', right: 'น้ำแข็งละลายมาก' });
+}
+
+// Global conveyor belt (simplified, after common textbook maps). Node = [lon, lat, depth 0 surface … 1 deep]; main is one closed lap.
+// Lon runs 100°W → 260° so the Atlantic, Indian and Pacific parts of the lap stay in one piece.
+const BELT_NODES = {
+  main: [[-20,60.5,0],[-32,59,0.45],[-42,56,0.95],[-50,49,1],[-56,41,1],[-67,32,1],[-64,23,1],[-55,15,1],[-44,6,1],[-31,-3,1],[-31,-12,1],[-37,-24,1],[-43,-36,1],[-36,-48,1],
+    [-12,-55,1],[25,-55,1],[62,-54,1],[100,-54,1],[140,-56,1],[170,-57,1],[187,-46,1],[190,-28,1],[184,-8,1],[177,10,1],[172,26,1],[176,38,0.9],[188,44,0.45],[202,41,0],
+    [208,30,0],[200,17,0],[180,9,0],[155,5,0],[134,3,0],[127.5,-2,0],[125,-8.5,0],[112,-13,0],[88,-15,0],[66,-19,0],[54,-28,0],[38,-37,0],[20,-39,0],[6,-33,0],[-6,-20,0],[-20,-8,0],
+    [-35,2,0],[-50,10,0],[-61,19,0],[-73,28,0],[-74,34,0],[-64,39.5,0],[-46,45,0],[-28,51,0],[-14,56.5,0],[-20,60.5,0]],
+  india: [[62,-54,1],[66,-42,1],[71,-28,1],[74,-14,0.9],[79,-5,0.45],[86,-7,0],[88,-15,0]],
+  weddell: [[-46,-70,0],[-40,-66,0.6],[-30,-60,1],[-12,-55,1]],
+};
+const BELT_REG = [[0, 'แอตแลนติกเหนือ'], [9, 'แอตแลนติกใต้'], [13, 'มหาสมุทรใต้'], [20, 'แปซิฟิกใต้'], [23, 'แปซิฟิกเหนือ'], [34, 'อินเดีย'], [41, 'แอตแลนติกใต้'], [44, 'แอตแลนติกเหนือ']];
+// from = main node where this stage starts (absent: the stop sits on a side branch)
+const BELT_STOPS = [
+  { at: [-37, 57.5], from: 0, t: 'จมในแอตแลนติกเหนือ', k: 'down', d: 'ใกล้กรีนแลนด์ น้ำคายความร้อนให้อากาศจน**เย็นจัด** และเค็มขึ้นเมื่อน้ำทะเลแข็งตัว จึง**หนาแน่นและจมลง**' },
+  { at: [-44, 6], from: 3, t: 'น้ำลึกไหลลงใต้', k: 'deep', d: 'น้ำ**เย็นและเค็ม**ไหลช้า ๆ ในระดับลึก ผ่านมหาสมุทรแอตแลนติกลงไปทางใต้ เรียกว่า NADW' },
+  { at: [-40, -66], from: 13, t: 'สมทบรอบแอนตาร์กติกา', k: 'down', d: 'น้ำเย็นจัดที่จมจาก**ทะเลเวดเดลล์** (AABW) มาสมทบ แล้วไหลไปทางตะวันออก ก่อน**แยกเข้ามหาสมุทรอินเดียและแปซิฟิก**' },
+  { at: [79, -5], t: 'ผุดในมหาสมุทรอินเดีย', k: 'up', d: 'น้ำลึกส่วนหนึ่งแยกขึ้นเหนือ ค่อย ๆ ผสมกับน้ำด้านบนจนอุ่นขึ้น แล้ว**ผุดขึ้นสู่ผิวน้ำ**' },
+  { at: [188, 44], from: 24, t: 'ผุดในแปซิฟิกเหนือ', k: 'up', d: 'น้ำลึกที่เหลือเดินทางไกลที่สุด ก่อน**ผุดขึ้น**ในมหาสมุทรแปซิฟิกเหนือ และได้รับความร้อนจากดวงอาทิตย์' },
+  { at: [66, -19], from: 28, t: 'น้ำอุ่นผิวหน้าไหลกลับ', k: 'warm', d: 'น้ำ**อุ่นผิวหน้า**ไหลผ่านอินโดนีเซีย มหาสมุทรอินเดีย อ้อมแอฟริกา แล้วกลับขึ้นแอตแลนติกเหนือ เริ่มรอบใหม่' },
+];
+const BELT_COL = { down: '#5f3dc4', deep: '#1c4fb0', up: '#087f5b', warm: '#d9480f' };
+const BELT_BOX = { top: 214, h: 424, lon0: -100, lat0: 78, sy: 2.75 };
+const beltXY = (P, lon, lat) => [P.X0 + (lon - BELT_BOX.lon0) * (P.X1 - P.X0) / 360, BELT_BOX.top + (BELT_BOX.lat0 - lat) * BELT_BOX.sy];
+const beltCol = (z, cold = false) => mix('#e8590c', '#1c4fb0', cold ? 1 : clamp(z, 0, 1)); // Weddell water is cold even at the surface
+function beltPaths(P) { // page-pixel paths that also carry depth: at(u) → { x, y, ang, z }
+  return Object.fromEntries(Object.entries(BELT_NODES).map(([key, nodes]) => {
+    const pts = smoothOpen(nodes.map(([lo, la, z]) => [...beltXY(P, lo, la), z])), path = Path(pts, false);
+    const at = (u) => {
+      const d = clamp(u, 0, 1) * path.len; let i = path.L.findIndex(l => l >= d); if (i < 1) i = 1;
+      const f = (d - path.L[i - 1]) / (path.L[i] - path.L[i - 1] || 1);
+      return { ...path.at(u), z: clamp(lerp(pts[i - 1][2], pts[i][2], f), 0, 1) };
+    };
+    return [key, { ...path, cold: key === 'weddell', at, nodeU: (n) => path.L[n * 8] / path.len }];
+  }));
+}
+const beltStage = (path, u) => BELT_STOPS.filter(s => s.from != null && path.nodeU(s.from) <= u).pop();
+const beltRegion = (path, u) => BELT_REG.filter(([n]) => path.nodeU(n) <= u).pop()[1];
+
+function dBelt(ctx, t, P) {
+  const { X0, X1, cx, th, st } = P, W = X1 - X0, { top, h } = BELT_BOX;
+  if (!P.belt) P.belt = beltPaths(P);
+  ctx.save(); rr(ctx, X0, top, W, h, 14); ctx.clip();
+  ctx.fillStyle = '#d3ebf7'; ctx.fillRect(X0, top, W, h);
+  ctx.fillStyle = '#f1ead6'; ctx.strokeStyle = '#a89c78'; ctx.lineWidth = 1;
+  for (const poly of LANDS) for (const off of [0, 360]) {
+    ctx.beginPath(); poly.forEach(([lo, la], i) => { const [x, y] = beltXY(P, lo + off, la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  // deep water first so the surface limb crosses over it
+  const segs = Object.values(P.belt).flatMap(p => p.P.slice(1).map((b, i) => [p.P[i], b, p.cold])).sort((a, b) => b[1][2] - a[1][2]);
+  ctx.lineCap = 'round';
+  for (const [a, b, cold] of segs) { ctx.strokeStyle = beltCol(b[2], cold); ctx.lineWidth = b[2] > 0.5 ? 8 : 5.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  for (const p of Object.values(P.belt)) {
+    const n = Math.max(2, Math.round(p.len / 44));
+    for (let k = 0; k < n; k++) { const q = p.at(mod1(k / n + t * 16 / p.len)); chevron(ctx, q.x, q.y, q.ang, '#fff', 6.5); }
+  }
+  for (const [lo, la, txt] of [[-36, 27, 'แอตแลนติก'], [84, -35, 'อินเดีย'], [222, 0, 'แปซิฟิก'], [20, 8, 'แอฟริกา'], [134, -25, 'ออสเตรเลีย'], [84, 50, 'เอเชีย'], [95, -71, 'แอนตาร์กติกา']]) label(ctx, txt, ...beltXY(P, lo, la), { size: 13, wt: 600, color: 'rgba(60,70,70,0.6)' });
+  BELT_STOPS.forEach((s, i) => {
+    const [x, y] = beltXY(P, ...s.at), on = st.sel === i;
+    if (on) circle(ctx, x, y, 21 + 2 * Math.sin(t * 4), 'rgba(255,212,59,0.85)');
+    circle(ctx, x, y, 15, '#fff'); circle(ctx, x, y, 12.5, BELT_COL[s.k]);
+    label(ctx, String(i + 1), x, y + 1, { size: 16, wt: 700, color: '#fff' });
+  });
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(37,48,58,0.25)'; ctx.lineWidth = 1.5; rr(ctx, X0, top, W, h, 14); ctx.stroke();
+  P.zones.push({ x: X0, y: top, w: W, h, cursor: 'pointer', drag: (px, py, phase) => {
+    if (phase !== 'start') return;
+    const ds = BELT_STOPS.map(s => { const [x, y] = beltXY(P, ...s.at); return Math.hypot(x - px, y - py); }), i = ds.indexOf(Math.min(...ds));
+    if (ds[i] < 40) st.sel = i;
+  } });
+  // legend
+  let y = top + h + 24;
+  [['#e8590c', 'น้ำอุ่น ไหลที่ผิวหน้า'], ['#1c4fb0', 'น้ำเย็นและเค็ม ไหลในระดับลึก']].forEach(([col, txt], i) => {
+    const x = X0 + 20 + i * 290; ctx.strokeStyle = col; ctx.lineWidth = i ? 8 : 5.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 46, y); ctx.stroke();
+    label(ctx, txt, x + 60, y, { size: 17, wt: 700, color: col, align: 'left' });
+  });
+  // selected stop
+  y += 24; const s = BELT_STOPS[st.sel], col = BELT_COL[s.k];
+  ctx.fillStyle = rgba(col, 0.1); rr(ctx, X0, y, W, 116, 12); ctx.fill(); ctx.fillStyle = col; rr(ctx, X0, y, 8, 116, 4); ctx.fill();
+  label(ctx, `${st.sel + 1}. ${s.t}`, X0 + 24, y + 26, { size: 22, wt: 600, color: col, align: 'left', fam: F.display });
+  para(ctx, s.d, X0 + 24, y + 48, W - 44, 18, { bcolor: col });
+  // stop buttons
+  y += 132; const bw = (W - 14) / 2;
+  BELT_STOPS.forEach((b, i) => {
+    const x = X0 + (i % 2) * (bw + 14), by = y + Math.floor(i / 2) * 48, on = st.sel === i, c = BELT_COL[b.k];
+    ctx.fillStyle = on ? c : 'rgba(255,255,255,0.75)'; rr(ctx, x, by, bw, 40, 20); ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+    label(ctx, `${i + 1}  ${b.t}`, x + 20, by + 20, { size: 17, wt: 700, color: on ? '#fff' : c, align: 'left' });
+    P.zones.push({ x, y: by, w: bw, h: 40, cursor: 'pointer', click: () => { st.sel = i; } });
+  });
+  y += 156;
+  para(ctx, 'แผนภาพอย่างง่าย: ในความเป็นจริงมีน้ำลึกปริมาณมากผุดขึ้นที่**มหาสมุทรใต้**รอบแอนตาร์กติกาด้วย', X0, y, W, 15, { color: C.soft });
+  hint(ctx, P, 'แตะหมายเลขบนแผนที่ หรือแตะปุ่ม เพื่อดูแต่ละช่วงของการไหล', 1072);
+}
+function dBeltTrip(ctx, t, P) {
+  const { X0, X1, cx, th, st } = P, W = X1 - X0, { top, h } = BELT_BOX, bot = top + h;
+  if (!P.belt) P.belt = beltPaths(P);
+  const path = P.belt.main, sY = top + 70, dY = bot - 74, at = (u) => [X0 + 14 + u * (W - 28), lerp(sY + 16, dY, path.at(u).z)];
+  // the same lap unrolled left to right: distance against depth
+  ctx.save(); rr(ctx, X0, top, W, h, 14); ctx.clip();
+  ctx.fillStyle = '#e6f2fa'; ctx.fillRect(X0, top, W, h);
+  const sea = ctx.createLinearGradient(0, sY, 0, bot); sea.addColorStop(0, '#6cc4e0'); sea.addColorStop(0.4, '#2773ab'); sea.addColorStop(1, '#0a2a4f');
+  ctx.fillStyle = sea; ctx.fillRect(X0, sY, W, bot - sY);
+  ctx.fillStyle = '#4a4a3c'; ctx.beginPath(); ctx.moveTo(X0, bot); for (let x = X0; x <= X1; x += 14) ctx.lineTo(x, bot - 34 - 8 * Math.sin(x * 0.021) - 5 * Math.sin(x * 0.057)); ctx.lineTo(X1, bot); ctx.fill();
+  BELT_REG.forEach(([n, name], i) => {
+    const a = at(path.nodeU(n))[0], b = i + 1 < BELT_REG.length ? at(path.nodeU(BELT_REG[i + 1][0]))[0] : X1 - 14;
+    if (i) { ctx.strokeStyle = 'rgba(30,60,90,0.3)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(a, top + 12); ctx.lineTo(a, bot); ctx.stroke(); ctx.setLineDash([]); }
+    const m = name.match(/^(แอตแลนติก|แปซิฟิก)(.+)$/); (m ? [m[1], m[2]] : [name]).forEach((l, j, all) => label(ctx, l, (a + b) / 2, top + 34 + (j - (all.length - 1) / 2) * 17, { size: 10.5, wt: 700, color: '#2b4a63' }));
+  });
+  for (let k = 0; k < 160; k++) { const u = k / 160, a = at(u), b = at(u + 1 / 160); ctx.strokeStyle = beltCol(path.at(u).z); ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
+  for (let k = 0; k < 18; k++) { const u = mod1(k / 18 + t * 0.012), a = at(u), b = at(Math.min(1, u + 0.004)); chevron(ctx, ...a, Math.atan2(b[1] - a[1], b[0] - a[0]), '#fff', 6); }
+  label(ctx, 'น้ำเย็นและเค็ม ไหลในระดับลึก', X0 + W * 0.3, dY - 26, { size: 15, wt: 700, color: '#fff' });
+  label(ctx, 'น้ำอุ่นผิวหน้าไหลกลับ', X0 + W * 0.77, sY + 48, { size: 15, wt: 700, color: '#fff' });
+  const [qx, qy] = at(st.u); circle(ctx, qx, qy, 17, 'rgba(255,255,255,0.9)'); circle(ctx, qx, qy, 12, '#ffd43b');
+  ctx.restore();
+  P.zones.push({ x: X0, y: top, w: W, h, cursor: 'pointer', drag: (px, py, phase) => {
+    if (phase === 'end') return;
+    st.u = P.popObj.hidden ? path.nearest(px, py).u : clamp((px - X0 - 14) / (W - 28), 0, 1);
+  } });
+  // where the drop is now
+  const q = path.at(st.u), s = beltStage(path, st.u), col = BELT_COL[s.k], lat = BELT_BOX.lat0 - (q.y - top) / BELT_BOX.sy;
+  const temp = q.z > 0.7 ? 'เย็นจัด' : q.z > 0.15 ? (s.k === 'up' ? 'กำลังอุ่นขึ้น' : 'กำลังเย็นลง') : Math.abs(lat) < 30 ? 'อุ่น' : 'เริ่มคายความร้อน', y = bot + 26;
+  ctx.fillStyle = rgba(col, 0.1); rr(ctx, X0, y, W, 246, 14); ctx.fill();
+  label(ctx, s.t, X0 + 20, y + 32, { size: 25, wt: 600, color: col, align: 'left', fam: F.display });
+  [['ตำแหน่ง', beltRegion(path, st.u)], ['ความลึก', q.z < 0.05 ? 'ใกล้ผิวน้ำ' : `ประมาณ ${(Math.round(q.z * 30) * 100).toLocaleString('en-US')} m`], ['อุณหภูมิ', temp]].forEach(([a, b], i) => {
+    const bx = X0 + 20 + i * (W - 40) / 3;
+    label(ctx, a, bx, y + 72, { size: 15, wt: 600, color: C.soft, align: 'left' }); label(ctx, b, bx, y + 98, { size: 20, wt: 700, color: beltCol(q.z), align: 'left' });
+  });
+  para(ctx, s.d, X0 + 20, y + 126, W - 40, 19, { bcolor: col });
+  label(ctx, 'น้ำหนึ่งหยดใช้เวลาครบ 1 รอบ ≈ 1,000 ปี', X0 + 20, y + 222, { size: 16, wt: 600, color: C.soft, align: 'left' });
+  slider(ctx, P, 'u', X0 + 40, 1060, W - 80, { title: 'ลากเพื่อพาหยดน้ำเดินทาง', value: `${Math.round(st.u * 100)}% ของรอบ`, left: 'เริ่มที่แอตแลนติกเหนือ', right: 'กลับถึงจุดเริ่มต้น' });
 }
 
 function dENSO(ctx, t, P) {
@@ -1786,8 +1917,8 @@ const TOC = [
   [TH.wind, 'บทที่ 1 แรงที่ทำให้เกิดลม', [['แรงเกรเดียนความกดอากาศ (PGF)', 3], ['แรงคอริออลิส', 5], ['แรงเสียดทาน', 7], ['แรงเข้าสู่ศูนย์กลาง', 9]]],
   [TH.atmo, 'บทที่ 2 การหมุนเวียนของบรรยากาศ', [['แบบจำลองเซลล์เดียว', 11], ['การหมุนเวียนทั่วไป 3 เซลล์', 13], ['แถบความกดอากาศและฤดูกาล', 15], ['แถบลมสงบและลมสินค้า', 17]]],
   [TH.ocean, 'บทที่ 3 โครงสร้างและการเคลื่อนที่ของน้ำทะเล', [['ชั้นน้ำทะเล', 19]]],
-  [TH.flow, 'บทที่ 4 การหมุนเวียนของน้ำในมหาสมุทร', [['การหมุนเวียนในแนวราบ', 21], ['กระแสน้ำสำคัญของโลก', 23], ['การหมุนเวียนในแนวดิ่ง', 25], ['น้ำผุดและน้ำจม', 27], ['เอลนีโญและลานีญา', 29]]],
-  [TH.end, 'ทบทวนความรู้', [['แผนผังสรุป', 31], ['แบบทดสอบท้ายบท', 32]]],
+  [TH.flow, 'บทที่ 4 การหมุนเวียนของน้ำในมหาสมุทร', [['การหมุนเวียนในแนวราบ', 21], ['กระแสน้ำสำคัญของโลก', 23], ['การหมุนเวียนในแนวดิ่ง', 25], ['สายพานลำเลียงมหาสมุทร', 27], ['น้ำผุดและน้ำจม', 29], ['เอลนีโญและลานีญา', 31]]],
+  [TH.end, 'ทบทวนความรู้', [['แผนผังสรุป', 33], ['แบบทดสอบท้ายบท', 34]]],
 ];
 function drawTOC(ctx, P) {
   let y = 232;
@@ -1960,6 +2091,8 @@ const PAGES = [
     { box: 'ถ้าน้ำแข็งขั้วโลกละลายมาก น้ำจืดทำให้น้ำทะเลเค็มน้อยลงและจมตัวได้ยาก การหมุนเวียนนี้อาจอ่อนกำลังลง', tone: 'warn' },
   ] },
   { kind: 'diagram', th: TH.flow, title: 'ถ้าน้ำแข็งขั้วโลกละลาย', sub: 'ภาพโต้ตอบ: การหมุนเวียนแบบเทอร์โมฮาลีน', draw: dThermo, init: () => ({ melt: 0 }) },
+  { kind: 'diagram', th: TH.flow, title: 'สายพานลำเลียงมหาสมุทร', sub: 'ภาพโต้ตอบ: การหมุนเวียนในแนวดิ่งทั่วโลก', draw: dBelt, init: () => ({ sel: 0 }) },
+  { kind: 'diagram', th: TH.flow, title: 'ตามน้ำหนึ่งหยดรอบโลก', sub: 'ภาพโต้ตอบ: จากผิวน้ำสู่ก้นมหาสมุทร แล้วกลับขึ้นมา', draw: dBeltTrip, init: () => ({ u: 0.03 }) },
   { th: TH.flow, title: 'น้ำผุดและน้ำจม', sub: 'Upwelling & Downwelling', blocks: [
     { p: 'เมื่อลมพัดผ่านผิวน้ำ น้ำผิวหน้าจะเคลื่อนที่ แต่แรงคอริออลิสทำให้มวลน้ำโดยรวมเคลื่อนที่**ตั้งฉากกับทิศทางลม** (ซีกโลกเหนือเบนขวา 90° ซีกโลกใต้เบนซ้าย 90°) เรียกว่า**การเคลื่อนที่แบบเอกมัน (Ekman transport)**' },
     { h: 'น้ำผุด (Upwelling)' },
@@ -2337,7 +2470,46 @@ const POP = {
       tag.position.set(R * Math.cos(lat) + 0.02, R * Math.sin(lat), 0).applyAxisAngle(UP, plane.rotation.y);
     } };
   } },
-  28: { rect: [92, 214, 742, 540], build(g, P) {
+  28: { rect: [92, 214, 742, 424], build(g, P) {
+    if (!P.belt) P.belt = beltPaths(P);
+    const { top, h } = BELT_BOX, x0 = px2x(P.X0), x1 = px2x(P.X1), z0 = py2z(top), z1 = py2z(top + h), H = 0.25, yOf = (z) => lerp(H - 0.004, 0.035, z);
+    const box = (y, hh, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, hh, z1 - z0), mat); m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); g.add(m); return m; };
+    box(0.006, 0.012, M(0x4a5a5c, { roughness: 0.95 })).receiveShadow = true;
+    pickable(box(H / 2 + 0.006, H - 0.014, M(0x2f86c4, { transparent: true, opacity: 0.2, depthWrite: false, roughness: 0.2 })), P, 'h', flatCanvas);
+    box(H - 0.003, 0.001, M(0x6cc4e6, { transparent: true, opacity: 0.28, depthWrite: false, roughness: 0.15 }));
+    const landM = M(0xd9c89c, { roughness: 0.85 });
+    const clip = (poly, X, keep) => poly.flatMap((p, i) => { // cut a coastline at the map edge
+      const q = poly[(i + 1) % poly.length], a = keep * (p[0] - X) >= 0, b = keep * (q[0] - X) >= 0, f = (X - p[0]) / (q[0] - p[0]);
+      return [...(a ? [p] : []), ...(a !== b ? [[X, lerp(p[1], q[1], f)]] : [])];
+    });
+    const latMin = BELT_BOX.lat0 - h / BELT_BOX.sy;
+    for (const poly of LANDS) for (const off of [0, 360]) {
+      const c = clip(clip(poly.map(([lo, la]) => [lo + off, clamp(la, latMin, BELT_BOX.lat0)]), BELT_BOX.lon0, 1), BELT_BOX.lon0 + 360, -1);
+      if (c.length < 3) continue;
+      const shape = new THREE.Shape(c.map(([lo, la]) => { const [x, y] = beltXY(P, lo, la); return new THREE.Vector2(px2x(x), -py2z(y)); }));
+      const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false }), landM);
+      m.rotation.x = -Math.PI / 2; m.position.y = H - 0.002; g.add(m);
+    }
+    const flows = Object.values(P.belt).map(path => {
+      const curve = new THREE.Curve(); curve.getPoint = (u, v = new THREE.Vector3()) => { const q = path.at(u); return v.set(px2x(q.x), yOf(q.z), py2z(q.y)); };
+      const geo = new THREE.TubeGeometry(curve, Math.round(path.len / 5), 0.0065, 8, false), pos = geo.attributes.position, rgb = [], c = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) { c.setStyle(beltCol((yOf(0) - pos.getY(i)) / (yOf(0) - yOf(1)), path.cold)); rgb.push(c.r, c.g, c.b); }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+      g.add(new THREE.Mesh(geo, M(0xffffff, { vertexColors: true })));
+      return { len: path.len, heads: markers(g, curve, Math.max(2, Math.round(path.len / 60)), 0xffffff, 0.026) };
+    });
+    const tag = (txt, color, lon, lat, y) => { const s = textSprite(txt, { color, h: 0.025 }), [x, py] = beltXY(P, lon, lat); s.position.set(px2x(x), y, py2z(py)); g.add(s); };
+    tag('จมตัว ↓', BELT_COL.down, -37, 68, H + 0.05); tag('จมตัว ↓', BELT_COL.down, -46, -70, H + 0.03);
+    tag('ผุดขึ้น ↑', BELT_COL.up, 79, 4, H + 0.05); tag('ผุดขึ้น ↑', BELT_COL.up, 190, 54, H + 0.05);
+    tag('น้ำลึก เย็น เค็ม', BELT_COL.deep, 120, -66, 0.04); tag('น้ำผิวหน้า อุ่น', BELT_COL.warm, 168, 16, H + 0.03);
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.016, 20, 14), M(0xffd43b, { emissive: 0x8a6a00 })); g.add(drop);
+    const ringM = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.003, 8, 40), M(0xffffff, { emissive: 0x666666 })); ringM.rotation.x = Math.PI / 2; g.add(ringM);
+    return { update(t) {
+      for (const f of flows) f.heads.update(t * 16 / f.len);
+      const q = P.belt.main.at(P.st.u); drop.position.set(px2x(q.x), yOf(q.z), py2z(q.y)); ringM.position.copy(drop.position);
+    } };
+  } },
+  30: { rect: [92, 214, 742, 540], build(g, P) {
     const x = P.X0, W = P.X1 - P.X0, top = 214, sY = top + 74, bot = top + 540, xL = x + W * 0.73, k = 0.55 / 900;
     const X = (px) => px2x(px), Y = (py) => (bot - py) * k, zb = -0.31, D = 0.36, zc = zb + D / 2;
     const earth = [[x, bot], [x, bot - 12], [x + W * 0.45, bot - 34], [x + W * 0.62, sY + 240], [xL - 20, sY + 60], [xL, sY - 6], [xL + 40, sY - 26], [x + W, sY - 34], [x + W, bot]];
@@ -2353,7 +2525,7 @@ const POP = {
     const ctrl = [[xL - 50, sY + 26], [x + 110, sY + 26], [x + 60, sY + 160], [x + 140, sY + 320], [x + W * 0.45, sY + 335], [x + W * 0.57, sY + 210], [xL - 92, sY + 96]];
     const loop2 = chaikin(ctrl, 3);
     const curves = [-0.25, -0.13, -0.02].map(z => new THREE.CatmullRomCurve3(loop2.map(([a, b]) => new THREE.Vector3(X(a), Y(b), z)), true));
-    const dots = curves.map(c => markers(g, c, 22, 0x74c0fc, 0.011, 'sphere'));
+    const dots = curves.map(c => markers(g, c, 22, 0x74c0fc, 0.015));
     const wind = arrow3(0x495057, 0.16, 0.009); wind.position.set(X(xL - 150), Y(sY) + 0.07, zc); g.add(wind);
     const ek = arrow3(0xe03131, 0.14, 0.008); ek.position.set(X(xL - 70), Y(sY) + 0.012, zc + 0.04); g.add(ek);
     const wl = textSprite('ลม', { h: 0.026 }); g.add(wl);
@@ -2363,15 +2535,15 @@ const POP = {
     for (let i = 0; i < 6; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 8), M(0x0b5e65)); f.scale.set(1.6, 0.6, 0.7); g.add(shadowAll(f)); fish.push(f); }
     return { update(t) {
       const w = P.st.w, s = Math.sign(w) || 1, mag = Math.abs(w), ph = (P.st.ph || 0) * s;
-      dots.forEach((d, i) => d.update(s > 0 ? ph + i * 0.13 : -ph + i * 0.13, (p) => {
+      dots.forEach((d, i) => d.update(ph + i * 0.13, (p) => {
         const py = bot - p.y / k, px = p.x * 900, f = clamp((py - sY) / 300, 0, 1);
         return s > 0 ? mix('#2a7fd4', '#9be7ff', (1 - f) * clamp((xL - px) / (W * 0.55), 0, 1)) : mix('#ffa94d', '#5c7cfa', f);
       }));
-      if (s < 0) dots.forEach(d => d.ms.forEach(m => m.position.set(m.position.x, m.position.y, m.position.z)));
-      dots.forEach(d => d.ms.forEach(m => (m.visible = mag > 0.04)));
+      dots.forEach(d => d.ms.forEach(m => { m.visible = mag > 0.04; if (s < 0) m.rotateX(Math.PI); })); // cones follow the upwelling tangent; downwelling runs it backwards
       wind.visible = ek.visible = wl.visible = el.visible = mag > 0.06;
       wind.scale.setScalar(0.5 + mag); wind.rotation.y = w >= 0 ? 0 : Math.PI;
       ek.scale.setScalar(0.5 + mag); ek.rotation.y = w >= 0 ? -Math.PI / 2 : Math.PI / 2;
+      ek.position.x = w >= 0 ? X(xL - 70) : X(xL - 12) - 0.14 * ek.scale.x; // onshore arrow stops at the beach instead of inside the land
       wl.position.set(wind.position.x, wind.position.y + 0.04, wind.position.z); el.position.set(ek.position.x - 0.1 * s, ek.position.y + 0.035, ek.position.z + 0.07);
       wl.userData.lastS !== s && (wl.userData.set(s > 0 ? 'ลมพัดลงใต้' : 'ลมพัดขึ้นเหนือ'), wl.userData.lastS = s);
       fish.forEach((f, i) => { f.visible = i < Math.round(6 * Math.max(w, 0)); f.position.set(X(x + W * 0.38 + i * 40) + 0.02 * Math.sin(t * 0.9 + i), Y(sY + 50 + (i % 3) * 22), -0.22 + i * 0.05); f.rotation.y = Math.cos(t * 0.9 + i) > 0 ? 0 : Math.PI; });
@@ -2459,7 +2631,7 @@ const POP = {
       }
     } };
   } },
-  30: { rect: [92, 214, 742, 616], build(g, P) {
+  32: { rect: [92, 214, 742, 616], build(g, P) {
     const top = 214, bot = 830, sY = 520, k = 0.6 / 900, X = px2x, Y = (py) => (bot - py) * k, zb = -0.3, D = 0.32, zc = zb + D / 2;
     const st = P.st, X0 = P.X0, X1 = P.X1, wl = X0 + 90, wr = X1 - 90, N2 = 28;
     const landM = M(0xb6a26e, { roughness: 0.9 });
